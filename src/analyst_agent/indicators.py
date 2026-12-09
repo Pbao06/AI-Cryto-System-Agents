@@ -138,6 +138,55 @@ def _validate_input(df: pd.DataFrame) -> None:
         raise IndicatorInputError("open_time is not in chronological order")
 
 
+def _exclude_open_candle(work: pd.DataFrame, interval_ms: int, now_naive: pd.Timestamp) -> pd.DataFrame:
+    """Exclude the last candle if it is still open.
+
+    A candle is still open when ``open_time + interval > now``.
+    Returns a new DataFrame (never mutates the input).
+    """
+    if len(work) == 0:
+        return work
+    last_open_time = pd.Timestamp(work["open_time"].iloc[-1])
+    if last_open_time.tz is not None:
+        last_open_time = last_open_time.tz_convert("UTC").tz_localize(None)
+    if last_open_time + pd.Timedelta(milliseconds=interval_ms) > now_naive:
+        return work.iloc[:-1]
+    return work
+
+
+def last_closed_candle_open_time(
+    df: pd.DataFrame,
+    interval: str = "1h",
+    now: pd.Timestamp | None = None,
+) -> pd.Timestamp:
+    """Return the open_time of the last closed candle as a tz-naive UTC Timestamp.
+
+    Applies the same open-candle exclusion rule as compute_indicators.
+    Raises IndicatorInputError if fewer than 1 closed candle remains.
+    """
+    if not isinstance(df, pd.DataFrame):
+        raise IndicatorInputError(
+            f"df must be a pandas DataFrame, got {type(df).__name__}"
+        )
+
+    missing = [col for col in REQUIRED_OHLCV_COLUMNS if col not in df.columns]
+    if missing:
+        raise IndicatorInputError(f"missing required columns: {missing}")
+
+    work = df[REQUIRED_OHLCV_COLUMNS].copy()
+    _validate_input(work)
+
+    interval_ms = _interval_ms(interval)
+    now_naive = _to_utc_naive(now)
+
+    work = _exclude_open_candle(work, interval_ms, now_naive)
+
+    if len(work) == 0:
+        raise IndicatorInputError("no closed candles remain")
+
+    return pd.Timestamp(work["open_time"].iloc[-1]).tz_localize(None)
+
+
 def compute_indicators(
     df: pd.DataFrame,
     interval: str = "1h",
@@ -163,13 +212,7 @@ def compute_indicators(
     interval_ms = _interval_ms(interval)
     now_naive = _to_utc_naive(now)
 
-    # Exclude the last candle if it is still open (always runs)
-    if len(work) > 0:
-        last_open_time = pd.Timestamp(work["open_time"].iloc[-1])
-        if last_open_time.tz is not None:
-            last_open_time = last_open_time.tz_convert("UTC").tz_localize(None)
-        if last_open_time + pd.Timedelta(milliseconds=interval_ms) > now_naive:
-            work = work.iloc[:-1]
+    work = _exclude_open_candle(work, interval_ms, now_naive)
 
     if len(work) < 100:
         raise IndicatorInputError(

@@ -48,6 +48,15 @@ class TestOllamaClientConstructor(unittest.TestCase):
         self.assertEqual(client.temperature, 0.1)
         self.assertEqual(client.timeout, 120.0)
         self.assertEqual(client.num_predict, 400)
+        self.assertEqual(client.seed, 42)
+
+    def test_default_seed_none(self):
+        client = OllamaClient(seed=None)
+        self.assertIsNone(client.seed)
+
+    def test_custom_seed(self):
+        client = OllamaClient(seed=12345)
+        self.assertEqual(client.seed, 12345)
 
     def test_custom_values(self):
         client = OllamaClient(
@@ -100,6 +109,14 @@ class TestOllamaClientConstructor(unittest.TestCase):
         with self.assertRaises(OllamaClientError):
             OllamaClient(num_predict=True)
 
+    def test_invalid_seed(self):
+        with self.assertRaises(OllamaClientError):
+            OllamaClient(seed=True)
+        with self.assertRaises(OllamaClientError):
+            OllamaClient(seed="abc")
+        with self.assertRaises(OllamaClientError):
+            OllamaClient(seed=1.5)
+
     def test_exception_hierarchy(self):
         self.assertTrue(issubclass(OllamaConnectionError, OllamaClientError))
         self.assertTrue(issubclass(OllamaTimeoutError, OllamaClientError))
@@ -128,6 +145,23 @@ class TestOllamaClientGenerateJson(unittest.TestCase):
         self.assertEqual(payload["model"], "qwen2.5:1.5b")
         self.assertEqual(payload["options"]["temperature"], 0.5)
         self.assertEqual(payload["options"]["num_predict"], 300)
+        self.assertEqual(payload["options"]["seed"], 42)
+
+    def test_seed_none_not_in_payload(self):
+        session = _make_fake_session(response_text="ok")
+        client = OllamaClient(session=session, seed=None)
+        client.generate_json("Analyze BTCUSDT")
+
+        _, kwargs = session.post.call_args
+        self.assertNotIn("seed", kwargs["json"]["options"])
+
+    def test_custom_seed_in_payload(self):
+        session = _make_fake_session(response_text="ok")
+        client = OllamaClient(session=session, seed=777)
+        client.generate_json("Analyze BTCUSDT")
+
+        _, kwargs = session.post.call_args
+        self.assertEqual(kwargs["json"]["options"]["seed"], 777)
 
     def test_system_prompt_included_when_given(self):
         session = _make_fake_session(response_text="ok")

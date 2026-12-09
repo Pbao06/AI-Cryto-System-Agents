@@ -35,6 +35,7 @@ class OllamaClient:
         temperature=0.1,
         timeout=120,
         num_predict=400,
+        seed=42,
         session=None,
     ):
         if not isinstance(base_url, str) or not base_url.strip():
@@ -49,12 +50,15 @@ class OllamaClient:
             raise OllamaClientError("timeout must be a positive number")
         if isinstance(num_predict, bool) or not isinstance(num_predict, (int, float)) or num_predict <= 0:
             raise OllamaClientError("num_predict must be a positive number")
+        if isinstance(seed, bool) or (seed is not None and not isinstance(seed, int)):
+            raise OllamaClientError("seed must be an integer or None")
 
         self.base_url = base_url.strip().rstrip("/")
         self.model = model.strip()
         self.temperature = float(temperature)
         self.timeout = float(timeout)
         self.num_predict = int(num_predict)
+        self.seed = seed
         self.session = session if session is not None else requests.Session()
 
     def generate_json(self, prompt: str, system: str | None = None) -> str:
@@ -76,6 +80,8 @@ class OllamaClient:
                 "num_predict": self.num_predict,
             },
         }
+        if self.seed is not None:
+            payload["options"]["seed"] = self.seed
         if system is not None:
             if not isinstance(system, str):
                 raise OllamaClientError("system must be a string or None")

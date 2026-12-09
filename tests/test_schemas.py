@@ -2,7 +2,7 @@ import copy
 import json
 import math
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 
@@ -183,7 +183,8 @@ class TestBuildAnalysis(unittest.TestCase):
         result = build_analysis(**self._valid_kwargs())
         self.assertEqual(result["symbol"], "BTCUSDT")
         self.assertEqual(result["timeframe"], "1h")
-        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00")
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
+        self.assertEqual(result["analyzed_at"], "2023-01-01T10:05:00Z")
         self.assertEqual(result["rule_based_trend"], "bullish")
         self.assertTrue(result["llm_agrees_with_rules"])
         self.assertEqual(result["indicators"]["close"], 45000.0)
@@ -266,6 +267,36 @@ class TestBuildAnalysis(unittest.TestCase):
         kwargs["analyzed_at"] = datetime(2023, 1, 1, 10, 5, 0, tzinfo=timezone.utc)
         result = build_analysis(**kwargs)
         self.assertIsInstance(result["analyzed_at"], str)
+
+    def test_iso8601_z_suffix_on_naive_datetime(self):
+        kwargs = self._valid_kwargs()
+        kwargs["candle_close_time"] = datetime(2023, 1, 1, 10, 0, 0)
+        result = build_analysis(**kwargs)
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
+
+    def test_iso8601_no_microseconds(self):
+        kwargs = self._valid_kwargs()
+        kwargs["candle_close_time"] = datetime(2023, 1, 1, 10, 0, 0, 500000, tzinfo=timezone.utc)
+        result = build_analysis(**kwargs)
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
+
+    def test_iso8601_string_with_z_not_doubled(self):
+        kwargs = self._valid_kwargs()
+        kwargs["candle_close_time"] = "2023-01-01T10:00:00Z"
+        result = build_analysis(**kwargs)
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
+
+    def test_iso8601_string_without_z_gets_z(self):
+        kwargs = self._valid_kwargs()
+        kwargs["candle_close_time"] = "2023-01-01T10:00:00"
+        result = build_analysis(**kwargs)
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
+
+    def test_iso8601_tz_aware_converted_to_utc(self):
+        kwargs = self._valid_kwargs()
+        kwargs["candle_close_time"] = datetime(2023, 1, 1, 15, 0, 0, tzinfo=timezone(timedelta(hours=5)))
+        result = build_analysis(**kwargs)
+        self.assertEqual(result["candle_close_time"], "2023-01-01T10:00:00Z")
 
     def test_empty_symbol_raises(self):
         kwargs = self._valid_kwargs()

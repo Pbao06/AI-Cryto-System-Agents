@@ -22,22 +22,40 @@ class SchemaValidationError(Exception):
 
 
 def _iso8601(value: Any) -> str:
-    """Convert str, pd.Timestamp, or datetime to an ISO 8601 string."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, _dt.datetime):
-        return value.isoformat()
-    # pandas Timestamp
-    try:
-        import pandas as pd  # pandas is already a project dependency
+    """Convert str, pd.Timestamp, or datetime to an ISO 8601 UTC string with Z suffix.
 
-        if isinstance(value, pd.Timestamp):
-            return value.isoformat()
-    except ImportError:  # pragma: no cover - pandas is a hard dependency
-        pass
-    raise SchemaValidationError(
-        f"timestamp must be str, datetime, or pd.Timestamp, got {type(value).__name__}"
-    )
+    tz-aware values are converted to UTC; tz-naive values are treated as UTC.
+    Strings already ending in Z are returned as-is. No microseconds.
+    """
+    if isinstance(value, str):
+        if value.endswith("Z"):
+            return value
+        return value + "Z"
+
+    ts = None
+    if isinstance(value, _dt.datetime):
+        ts = value
+    else:
+        try:
+            import pandas as pd
+
+            if isinstance(value, pd.Timestamp):
+                ts = value.to_pydatetime()
+        except ImportError:  # pragma: no cover - pandas is a hard dependency
+            pass
+
+    if ts is None:
+        raise SchemaValidationError(
+            f"timestamp must be str, datetime, or pd.Timestamp, got {type(value).__name__}"
+        )
+
+    if ts.tzinfo is not None:
+        ts = ts.astimezone(_dt.timezone.utc)
+    else:
+        ts = ts.replace(tzinfo=_dt.timezone.utc)
+
+    ts = ts.replace(microsecond=0)
+    return ts.isoformat().replace("+00:00", "Z")
 
 
 def _normalize_enum(value: Any, field: str, allowed: frozenset) -> str:
